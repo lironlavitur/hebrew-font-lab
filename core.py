@@ -106,7 +106,11 @@ def process(data):
             if preview is not None: cv2.polylines(preview,[q.astype(np.int32)],True,(50,170,40),3)
             cell=warp(im,q)
             ch=mappings[pi][i]
-            glyphs.append({'char':ch,'page':pi,'cell':i,'original':png(cell),'approved':False})
+            # Checked here, while the cell is already in memory, so the child sees a
+            # warning on the letter itself during review instead of being refused a
+            # font after approving all 27. The child's approval is the real gate.
+            check=validate_source_cell(cell)
+            glyphs.append({'char':ch,'page':pi,'cell':i,'original':png(cell),'approved':False,'inputError':None if check['valid'] else GUIDE_HINT})
         if preview is not None: pages.append(png(preview))
     return {'glyphs':sorted(glyphs,key=lambda g:ord(g['char'])),'pages':pages}
 
@@ -116,6 +120,10 @@ def validate_approvals(glyphs):
         raise ValueError('נדרשות כל 27 האותיות במיפוי הנכון')
     if any(g.get('approved') is not True for g in glyphs):
         raise ValueError('יש לאשר כל אחת מ־27 האותיות לפני יצירת הפונט')
+
+# Shown on a worksheet cell during review. The guide rules are an aid, not a rule the
+# children had to follow, so this never refuses a letter.
+GUIDE_HINT='בתא הזה לא זוהו קווי העזר — ייתכן שהצילום חתוך או שהציור מכסה אותם. לא חובה לעבוד לפי הקווים; רק בדקו שהאות נראית שלמה.'
 
 def validate_source_cell(image):
     """Check fixed worksheet guide geometry, not the semantic identity of handwriting."""
@@ -146,8 +154,6 @@ def source_issues(glyphs):
 
 def digitize_approved(data):
     glyphs=data['glyphs'];validate_approvals(glyphs)
-    issues=source_issues(glyphs)
-    if issues:raise ValueError('האות '+issues[0]['char']+': '+issues[0]['error'])
     result=[]
     for g in glyphs:
         if g.get('mask'):

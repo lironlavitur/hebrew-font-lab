@@ -22,13 +22,11 @@ def dispatch(path, data):
     if path == '/api/validate-source': return validate_source_cell(decode(data['image'])), False
     if path == '/api/validate-set': return {'issues': source_issues(data['glyphs'])}, False
     if path == '/api/clean':
-        check = validate_source_cell(decode(data.get('sourceOriginal') or data['image']))
-        if not check['valid']: raise ValueError(check['error'])
+        # Cleaning a cell whose guide rules were not found is allowed: position is
+        # adjustable in the editor, so it is no reason to refuse the letter.
         mask, warnings = extract_cell(decode(data['image']), int(data['threshold']))
         return {'mask': png(255-mask), 'warnings': warnings}, False
     if path == '/api/font':
-        issues = source_issues(data['glyphs'])
-        if issues: raise ValueError('האות '+issues[0]['char']+': '+issues[0]['error'])
         return make_font(data), True
     raise RouteNotFound('Not found')
 
