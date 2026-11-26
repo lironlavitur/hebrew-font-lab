@@ -52,7 +52,7 @@ def detect(im, rows):
     for r in range(rows): out.extend(sorted(found[r*3:r*3+3],key=lambda q:q[:,0].mean()))
     return out
 
-def extract_cell(cell, threshold=105):
+def extract_cell(cell, threshold=145):
     gray=cv2.cvtColor(cell,cv2.COLOR_BGR2GRAY)
     # Work only inside the frame, below printed labels, above lower frame.
     background=cv2.morphologyEx(gray,cv2.MORPH_CLOSE,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(101,101)))
@@ -159,7 +159,7 @@ def digitize_approved(data):
         if g.get('mask'):
             mask=mask_from_url(g['mask']);warnings=[w for w in g.get('warnings',[]) if w!='בדקו שהחילוץ שומר על הציור המקורי']
         else:
-            mask,warnings=extract_cell(decode(g['original']),int(data.get('threshold',105)))
+            mask,warnings=extract_cell(decode(g['original']),int(data.get('threshold',145)))
         if not mask.any():
             raise ValueError('לא נמצאה צורה באות '+g['char']+' — חזרו לבדיקה או העלו צילום אחר')
         result.append({**g,'mask':png(255-mask),'initial':png(255-mask),'contours':contours(mask),'warnings':warnings})
