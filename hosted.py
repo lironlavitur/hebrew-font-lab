@@ -1,5 +1,5 @@
 """WSGI entry point for public hosting. No project state or uploads are saved."""
-import json, logging
+import json, logging, threading, time
 from pathlib import Path
 from urllib.parse import urlsplit
 from PIL import UnidentifiedImageError
@@ -8,12 +8,16 @@ from core import process, make_font, decode, extract_cell, png, digitize_approve
 
 WEB = Path(__file__).parent / 'web'
 MAX_BODY = 45_000_000
+# One expensive request at a time; reject before reading/decoding another body.
+PROCESSING_SLOT = threading.BoundedSemaphore(1)
+BUSY_MESSAGE = 'השרת מעבד כרגע עבודה אחרת. ממתינים לתור ומנסים שוב אוטומטית.'
+cv2.setNumThreads(1)
 class RouteNotFound(Exception):
     pass
 ALLOWED_FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8')}
 
 def dispatch(path, data):
-    if path == '/api/process': return process(data), False
+    if path == '/api/process': return process(dict(data, includePreviews=False)), False
     if path == '/api/digitize': return digitize_approved(data), False
     if path == '/api/validate-source': return validate_source_cell(decode(data['image'])), False
     if path == '/api/validate-set': return {'issues': source_issues(data['glyphs'])}, False
@@ -29,11 +33,11 @@ def dispatch(path, data):
     raise RouteNotFound('Not found')
 
 def app(environ, start_response):
-    def respond(code, body, content_type='application/json; charset=utf-8'):
+    def respond(code, body, content_type='application/json; charset=utf-8', extra_headers=()):
         if not isinstance(body, bytes): body = json.dumps(body, ensure_ascii=False).encode()
         headers = [('Content-Type', content_type), ('Content-Length', str(len(body))), ('Cache-Control', 'no-store'), ('X-Content-Type-Options', 'nosniff'), ('Referrer-Policy', 'same-origin'), ('X-Frame-Options', 'DENY')]
         if content_type == 'font/ttf': headers.append(('Content-Disposition', 'attachment; filename="MyHebrewFont.ttf"'))
-        start_response(code, headers)
+        start_response(code, headers + list(extra_headers))
         return [body]
     path = environ.get('PATH_INFO', '/')
     method = environ.get('REQUEST_METHOD', 'GET')
@@ -62,9 +66,21 @@ def app(environ, start_response):
         raw = environ['wsgi.input'].read(length)
         if len(raw) != length: raise ValueError('ההעלאה לא הושלמה')
         data = json.loads(raw)
+        del raw
         if not isinstance(data, dict): raise ValueError('נתוני הבקשה אינם תקינים')
-        result, binary = dispatch(path, data)
-        return respond('200 OK', result if binary else result, 'font/ttf' if binary else 'application/json; charset=utf-8')
+        # Only now, with the upload fully received, may we answer "busy". Replying
+        # before the body is read closes the connection mid-upload, and the browser
+        # sees a dropped connection instead of a 429 it can retry.
+        if not PROCESSING_SLOT.acquire(blocking=False):
+            return respond('429 Too Many Requests', {'error': BUSY_MESSAGE}, extra_headers=[('Retry-After', '3')])
+        started = time.monotonic()
+        try:
+            result, binary = dispatch(path, data)
+            return respond('200 OK', result, 'font/ttf' if binary else 'application/json; charset=utf-8')
+        finally:
+            PROCESSING_SLOT.release()
+            # Operational timing only: never log images, student names or filenames.
+            logging.info('request_completed path=%s seconds=%.2f', path, time.monotonic() - started)
     except RouteNotFound:
         return respond('404 Not Found', {'error': 'Not found'})
     except ValueError as error:

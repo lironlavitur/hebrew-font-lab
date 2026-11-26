@@ -101,13 +101,13 @@ def process(data):
             im=warp(im,p,1260,rows*420)
             quads=[np.float32([[c*420,r*420],[(c+1)*420-1,r*420],[(c+1)*420-1,(r+1)*420-1],[c*420,(r+1)*420-1]]) for r in range(rows) for c in range(3)]
         else: quads=detect(im,rows)
-        preview=im.copy()
+        preview=im.copy() if data.get('includePreviews', True) else None
         for i,q in enumerate(quads):
-            cv2.polylines(preview,[q.astype(np.int32)],True,(50,170,40),3)
+            if preview is not None: cv2.polylines(preview,[q.astype(np.int32)],True,(50,170,40),3)
             cell=warp(im,q)
             ch=mappings[pi][i]
             glyphs.append({'char':ch,'page':pi,'cell':i,'original':png(cell),'approved':False})
-        pages.append(png(preview))
+        if preview is not None: pages.append(png(preview))
     return {'glyphs':sorted(glyphs,key=lambda g:ord(g['char'])),'pages':pages}
 
 def validate_approvals(glyphs):
