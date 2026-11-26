@@ -12,7 +12,7 @@ $('uploads').addEventListener('click',async e=>{let b=e.target.closest('button')
 $('mapping').innerHTML=maps.map((m,i)=>`<label>דף ${i+1} · משמאל לימין, מלמעלה למטה<input data-map="${i}" value="${m.join('')}" maxlength="${m.length}"></label>`).join('');$('mapping').oninput=e=>{maps[+e.target.dataset.map]=Array.from(e.target.value)};
 function loadImage(s){return new Promise((resolve,reject)=>{let im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src=s})}
 async function api(path,data,binary=false){
- const body=JSON.stringify(data),deadline=Date.now()+180000;
+ const body=JSON.stringify(data),deadline=Date.now()+300000;
  while(true){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
   try{
