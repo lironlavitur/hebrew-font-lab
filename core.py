@@ -123,6 +123,7 @@ def validate_approvals(glyphs):
 
 # Shown on a worksheet cell during review. The guide rules are an aid, not a rule the
 # children had to follow, so this never refuses a letter.
+EMPTY_HINT='בתא הזה לא נמצא ציור. ציירו את האות על הבד הלבן — הפונט ייבנה ממה שתציירו.'
 GUIDE_HINT='בתא הזה לא זוהו קווי העזר — ייתכן שהצילום חתוך או שהציור מכסה אותם. לא חובה לעבוד לפי הקווים; רק בדקו שהאות נראית שלמה.'
 
 def validate_source_cell(image):
@@ -160,9 +161,12 @@ def digitize_approved(data):
             mask=mask_from_url(g['mask']);warnings=[w for w in g.get('warnings',[]) if w!='בדקו שהחילוץ שומר על הציור המקורי']
         else:
             mask,warnings=extract_cell(decode(g['original']),int(data.get('threshold',145)))
-        if not mask.any():
-            raise ValueError('לא נמצאה צורה באות '+g['char']+' — חזרו לבדיקה או העלו צילום אחר')
-        result.append({**g,'mask':png(255-mask),'initial':png(255-mask),'contours':contours(mask),'warnings':warnings})
+        # An empty cell is no reason to refuse the font. The child draws the letter on
+        # the blank canvas in the editor, which is only reachable past this step, so
+        # refusing here left them with no way forward at all.
+        empty=not mask.any()
+        if empty:warnings=[*warnings,EMPTY_HINT]
+        result.append({**g,'mask':png(255-mask),'initial':png(255-mask),'contours':contours(mask),'warnings':warnings,'empty':empty})
     return {'glyphs':result}
 
 def mask_from_url(url):
@@ -199,10 +203,13 @@ def make_font(data):
     fb.setupHorizontalHeader(ascent=ymax+80,descent=ymin-80)
     identity=json.dumps({'name':name,'baseline':baseline,'glyphs':[(g['char'],g['mask']) for g in sorted(glyphs,key=lambda g:g['char'])]},ensure_ascii=False,sort_keys=True).encode()
     fingerprint=hashlib.sha256(identity).hexdigest()[:12]
-    slug=re.sub(r'[^A-Za-z0-9-]', '', name.replace(' ','-'))[:30] or 'HebrewFont'
+    # A Hebrew name leaves only the dashes behind, and a PostScript name that
+    # starts with '-' is malformed. Fall back unless a real letter survives.
+    slug=re.sub(r'-{2,}','-',re.sub(r'[^A-Za-z0-9-]','',name.replace(' ','-'))).strip('-')[:30]
+    if not re.search(r'[A-Za-z0-9]',slug):slug='HebrewFont'
     ps_name=f'{slug}-v2-{fingerprint}-Regular'
     display_family=name+' '+fingerprint[:6].upper()
     fb.setupNameTable({'familyName':display_family,'styleName':'Regular','typographicFamily':display_family,'typographicSubfamily':'Regular','uniqueFontIdentifier':ps_name+';2.0','fullName':display_family+' Regular','psName':ps_name,'version':'Version 2.0'})
-    fb.setupOS2(sTypoAscender=ymax+80,sTypoDescender=ymin-80,usWinAscent=ymax+80,usWinDescent=abs(ymin-80),sTypoLineGap=0)
+    fb.setupOS2(sTypoAscender=ymax+80,sTypoDescender=ymin-80,usWinAscent=ymax+80,usWinDescent=abs(ymin-80),sTypoLineGap=0,fsSelection=0x40)
     fb.setupPost();fb.setupMaxp()
     out=io.BytesIO();fb.save(out);return out.getvalue()
