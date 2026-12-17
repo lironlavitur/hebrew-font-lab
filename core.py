@@ -205,6 +205,13 @@ def base_gdef(glyphnames):
     t.table.AttachList=None;t.table.LigCaretList=None;t.table.MarkAttachClassDef=None
     return t
 
+def win_gasp():
+    """Windows' GDI reads 'gasp' to decide whether to grid-fit and anti-alias.
+    With no gasp table it grid-fits unhinted outlines without grayscale, which
+    makes handwriting look jagged and broken up on a PC."""
+    t=newTable('gasp');t.version=1;t.gaspRange={0xFFFF:0x000F}
+    return t
+
 def make_font(data):
     glyphs=data['glyphs']; validate_approvals(glyphs); expected=set(chr(c) for c in range(0x5d0,0x5eb))
     if len(glyphs)!=27 or {g['char'] for g in glyphs}!=expected:raise ValueError('נדרשות כל 27 האותיות')
@@ -252,6 +259,11 @@ def make_font(data):
     fb.setupNameTable({'familyName':display_family,'styleName':'Regular','typographicFamily':display_family,'typographicSubfamily':'Regular','uniqueFontIdentifier':ps_name+';2.0','fullName':display_family+' Regular','psName':ps_name,'version':'Version 2.0'})
     fb.setupOS2(sTypoAscender=ymax+80,sTypoDescender=ymin-80,usWinAscent=ymax+80,usWinDescent=abs(ymin-80),sTypoLineGap=0,fsSelection=0x40,ulCodePageRange1=CODEPAGES,achVendID='HFL ')
     fb.font['OS/2'].panose.bWeight=5
+    # fontTools defaults fsType to 4, "preview and print": a document written in
+    # the font opens read-only for anyone who does not have it installed. A child's
+    # own handwriting should travel with no such restriction.
+    fb.font['OS/2'].fsType=0
     fb.font['GSUB']=hebrew_gsub();fb.font['GDEF']=base_gdef(names[1:])
+    fb.font['gasp']=win_gasp()
     fb.setupPost();fb.setupMaxp()
     out=io.BytesIO();fb.save(out);return out.getvalue()
