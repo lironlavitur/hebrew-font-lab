@@ -5,6 +5,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 from fontTools.fontBuilder import FontBuilder
+from fontTools.ttLib import newTable
+from fontTools.ttLib.tables import otTables
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 ROOT = Path(__file__).parent
@@ -173,6 +175,36 @@ def mask_from_url(url):
     a=cv2.imdecode(np.frombuffer(base64.b64decode(url.split(',')[-1]),np.uint8),cv2.IMREAD_GRAYSCALE)
     return np.uint8(a<128)*255
 
+# cp1252 Latin 1, cp1255 Hebrew, and the Macintosh character set: the bits every
+# shipping Hebrew font declares. Windows and Word read these to decide which scripts
+# a font may be used for, and a font declaring none is offered in the menu but never
+# applied to Hebrew text.
+CODEPAGES=(1<<0)|(1<<5)|(1<<29)
+
+def hebrew_gsub():
+    """An empty GSUB whose script list names Hebrew, so shapers see a Hebrew font."""
+    t=newTable('GSUB');t.table=otTables.GSUB();t.table.Version=0x00010000
+    scripts=otTables.ScriptList();scripts.ScriptRecord=[]
+    for tag in ('DFLT','hebr'):
+        record=otTables.ScriptRecord();record.ScriptTag=tag
+        script=otTables.Script();default=otTables.DefaultLangSys()
+        default.LookupOrder=None;default.ReqFeatureIndex=0xFFFF
+        default.FeatureIndex=[];default.FeatureCount=0
+        script.DefaultLangSys=default;script.LangSysRecord=[];script.LangSysCount=0
+        record.Script=script;scripts.ScriptRecord.append(record)
+    scripts.ScriptCount=len(scripts.ScriptRecord);t.table.ScriptList=scripts
+    t.table.FeatureList=otTables.FeatureList();t.table.FeatureList.FeatureRecord=[];t.table.FeatureList.FeatureCount=0
+    t.table.LookupList=otTables.LookupList();t.table.LookupList.Lookup=[];t.table.LookupList.LookupCount=0
+    return t
+
+def base_gdef(glyphnames):
+    """Every letter is a base glyph; without GDEF some engines guess."""
+    t=newTable('GDEF');t.table=otTables.GDEF();t.table.Version=0x00010000
+    classes=otTables.GlyphClassDef();classes.classDefs={g:1 for g in glyphnames}
+    t.table.GlyphClassDef=classes
+    t.table.AttachList=None;t.table.LigCaretList=None;t.table.MarkAttachClassDef=None
+    return t
+
 def make_font(data):
     glyphs=data['glyphs']; validate_approvals(glyphs); expected=set(chr(c) for c in range(0x5d0,0x5eb))
     if len(glyphs)!=27 or {g['char'] for g in glyphs}!=expected:raise ValueError('נדרשות כל 27 האותיות')
@@ -180,7 +212,15 @@ def make_font(data):
     fb=FontBuilder(1000,isTTF=True)
     names=['.notdef','space']+['uni%04X'%ord(g['char']) for g in glyphs]
     fb.setupGlyphOrder(names); outlines={}; metrics={}; cmap={32:'space'}
-    pen=TTGlyphPen(None);pen.moveTo((50,0));pen.lineTo((50,500));pen.lineTo((350,500));pen.lineTo((350,0));pen.closePath()
+    # .notdef stands in for any character the font has no letter for, such as Latin
+    # or punctuation. A hollow box reads as "this character is missing"; a solid one
+    # fills the page with black and reads as a broken font.
+    pen=TTGlyphPen(None)
+    for box,order in (((50,0,350,500),((0,1),(0,3),(2,3),(2,1))),((90,40,310,460),((0,1),(2,1),(2,3),(0,3)))):
+        pts=[(box[i],box[j]) for i,j in order]
+        pen.moveTo(pts[0])
+        for q in pts[1:]:pen.lineTo(q)
+        pen.closePath()
     outlines['.notdef']=pen.glyph(); metrics['.notdef']=(400,50)
     outlines['space']=TTGlyphPen(None).glyph();metrics['space']=(260,0)
     baseline=float(data.get('baseline',.43))*SIZE
@@ -210,6 +250,8 @@ def make_font(data):
     ps_name=f'{slug}-v2-{fingerprint}-Regular'
     display_family=name+' '+fingerprint[:6].upper()
     fb.setupNameTable({'familyName':display_family,'styleName':'Regular','typographicFamily':display_family,'typographicSubfamily':'Regular','uniqueFontIdentifier':ps_name+';2.0','fullName':display_family+' Regular','psName':ps_name,'version':'Version 2.0'})
-    fb.setupOS2(sTypoAscender=ymax+80,sTypoDescender=ymin-80,usWinAscent=ymax+80,usWinDescent=abs(ymin-80),sTypoLineGap=0,fsSelection=0x40)
+    fb.setupOS2(sTypoAscender=ymax+80,sTypoDescender=ymin-80,usWinAscent=ymax+80,usWinDescent=abs(ymin-80),sTypoLineGap=0,fsSelection=0x40,ulCodePageRange1=CODEPAGES,achVendID='HFL ')
+    fb.font['OS/2'].panose.bWeight=5
+    fb.font['GSUB']=hebrew_gsub();fb.font['GDEF']=base_gdef(names[1:])
     fb.setupPost();fb.setupMaxp()
     out=io.BytesIO();fb.save(out);return out.getvalue()
