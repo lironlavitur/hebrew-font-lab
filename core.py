@@ -212,6 +212,26 @@ def win_gasp():
     t=newTable('gasp');t.version=1;t.gaspRange={0xFFFF:0x000F}
     return t
 
+# The letters with neither an ascender nor a descender: the ones that define
+# where the body of the writing sits.
+BODY='אבגדהחטמסערשת'
+
+def ink_baseline(masks):
+    """The row the writing rests on, measured in cell rows.
+
+    The worksheet's printed line is a help, not a rule — children were never
+    required to write on it — so fixing the baseline at a set fraction of the
+    cell can leave a whole font sitting most of an em below the line it is
+    typed on, which no font size corrects. So take where each body letter's ink
+    ends and use the median of those: a stray pen mark drags one letter down,
+    never the median of thirteen.
+    """
+    feet=[]
+    for m in masks:
+        rows=np.where((m>0).any(axis=1))[0]
+        if rows.size:feet.append(int(rows.max()))
+    return float(np.median(feet)) if feet else None
+
 def make_font(data):
     glyphs=data['glyphs']; validate_approvals(glyphs); expected=set(chr(c) for c in range(0x5d0,0x5eb))
     if len(glyphs)!=27 or {g['char'] for g in glyphs}!=expected:raise ValueError('נדרשות כל 27 האותיות')
@@ -230,11 +250,16 @@ def make_font(data):
         pen.closePath()
     outlines['.notdef']=pen.glyph(); metrics['.notdef']=(400,50)
     outlines['space']=TTGlyphPen(None).glyph();metrics['space']=(260,0)
-    baseline=float(data.get('baseline',.43))*SIZE
+    masks={g['char']:mask_from_url(g['mask']) for g in glyphs}
+    # The facilitator's baseline control stays, but it is now a nudge away from
+    # where the writing really sits instead of a fraction of the cell. Left at
+    # its default it does nothing, so an untouched slider gets the measurement.
+    measured=ink_baseline([masks[c] for c in BODY if c in masks])
+    baseline=(measured if measured is not None else .43*SIZE)+(float(data.get('baseline',.43))-.43)*SIZE
     scale=500/(SIZE*.19)
     ymin=0;ymax=750
     for g,gn in zip(glyphs,names[2:]):
-        mask=mask_from_url(g['mask']); cs=contours(mask); xx=np.where(mask>0)[1];left=int(xx.min()) if len(xx) else 0
+        mask=masks[g['char']]; cs=contours(mask); xx=np.where(mask>0)[1];left=int(xx.min()) if len(xx) else 0
         pen=TTGlyphPen(None)
         for c in cs:
             pts=[(round((x-left)*scale+55),round((baseline-y)*scale)) for x,y in c['points']]
