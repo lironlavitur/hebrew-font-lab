@@ -14,7 +14,7 @@ BUSY_MESSAGE = 'השרת מעבד כרגע עבודה אחרת. ממתינים �
 cv2.setNumThreads(1)
 class RouteNotFound(Exception):
     pass
-ALLOWED_FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8')}
+ALLOWED_FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8'), '/worksheet.pdf': ('worksheet.pdf', 'application/pdf')}
 
 def dispatch(path, data):
     if path == '/api/process': return process(dict(data, includePreviews=False)), False
