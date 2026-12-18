@@ -43,7 +43,10 @@ def app(environ, start_response):
     if method == 'GET':
         if path not in ALLOWED_FILES: return respond('404 Not Found', {'error': 'Not found'})
         filename, mime = ALLOWED_FILES[path]
-        body = (WEB/filename).read_bytes()
+        # An allowlisted file missing from the image must not take the worker down
+        # with it: that turns one absent file into a 502 for that path.
+        try: body = (WEB/filename).read_bytes()
+        except FileNotFoundError: return respond('404 Not Found', {'error': 'Not found'})
         if filename == 'index.html':
             text = body.decode().replace('🔒 התמונות נשארות במחשב הזה', 'התמונות נשלחות לעיבוד בשרת ואינן נשמרות בו. שמרו פרויקט במחשב להמשך עבודה.')
             # Keep element IDs for local JS compatibility, but do not publish user samples.
